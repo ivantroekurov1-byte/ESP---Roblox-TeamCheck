@@ -1,1 +1,145 @@
-local LP,Camera,RunService,Players=game:GetService("Players").LocalPlayer,workspace.CurrentCamera,game:GetService("RunService"),game:GetService("Players");local playerUI={};local UPDATE_INTERVAL,MAX_DISTANCE,SMOOTHING_FACTOR,BAR_MAX_HEIGHT,BAR_MIN_HEIGHT,BAR_WIDTH,BAR_X_OFFSET,BAR_Y_CENTER_OFFSET,MAX_MOVEMENT_PX=0.066,300,0.1,40,8,1,16,0,6;local createPlayerUI=function(p)if p==LP then return end;local healthBar=Drawing.new("Line");healthBar.Thickness=BAR_WIDTH;healthBar.Visible=false;return{healthBar=healthBar,lastPos=Vector2.new(0,0),isVisible=false,charRef=nil};end;local lerp=function(a,b,t)return a+(b-a)*t;end;local getRightArmPosition=function(char)local rightArm=char:FindFirstChild("Right Upper Arm")or char:FindFirstChild("RightHand");if rightArm then return rightArm.Position end;local root=char:FindFirstChild("HumanoidRootPart");return root and root.Position or Vector3.new(0,0,0);end;local updatePlayer=function(p)local ui=playerUI[p];if not ui then return end;local char=p.Character;local hum=char and char:FindFirstChildOfClass("Humanoid");if not(char and hum and hum.Health>0)then ui.healthBar.Visible=false;ui.charRef=nil;return end;local armPos=getRightArmPosition(char);local distance=(armPos-Camera.CFrame.Position).Magnitude;if distance>MAX_DISTANCE then ui.healthBar.Visible=false;ui.charRef=nil;return end;local pos,onScreen=Camera:WorldToViewportPoint(armPos);if not onScreen then ui.healthBar.Visible=false;return end;local currentPos=Vector2.new(pos.X,pos.Y);local delta=(currentPos-ui.lastPos).Magnitude;if delta>MAX_MOVEMENT_PX then ui.lastPos=currentPos else ui.lastPos=lerp(ui.lastPos,currentPos,SMOOTHING_FACTOR)end;local isAlly=(p.Team==LP.Team);local barColor=isAlly and Color3.new(0.7,0.9,1)or Color3.new(1,0.7,0.7);local h=char:FindFirstChildOfClass("Highlight")or Instance.new("Highlight",char);h.DepthMode=Enum.HighlightDepthMode.AlwaysOnTop;h.FillTransparency=1;h.OutlineTransparency=0;h.OutlineColor=barColor;h.Enabled=true;h.Thickness=3;local baseHeight=math.clamp(3200/pos.Z,BAR_MIN_HEIGHT,BAR_MAX_HEIGHT);local filledHeight=baseHeight*(hum.Health/hum.MaxHealth);local barRightX=ui.lastPos.X+BAR_X_OFFSET;local barTopY=ui.lastPos.Y+BAR_Y_CENTER_OFFSET-(baseHeight/2);ui.healthBar.Color=barColor;ui.healthBar.From=Vector2.new(barRightX,barTopY);ui.healthBar.To=Vector2.new(barRightX,barTopY+filledHeight);ui.healthBar.Visible=true;ui.charRef=char;end;local setupPlayer=function(p)playerUI[p]=createPlayerUI(p);RunService.RenderStepped:Connect(function()updatePlayer(p)end);p.CharacterAdded:Connect(function(newChar)updatePlayer(p)end);end;for _,p in Players:GetPlayers()do setupPlayer(p)end;Players.PlayerAdded:Connect(setupPlayer);Players.PlayerRemoving:Connect(function(p)local ui=playerUI[p];if ui then if ui.healthBar then ui.healthBar:Remove()end;playerUI[p]=nil;end end);
+local LP = game:GetService("Players").LocalPlayer
+local Camera = workspace.CurrentCamera
+local RunService = game:GetService("RunService")
+
+local playerUI = {}
+
+local bones = {
+    {"Head", "UpperTorso"},
+    {"UpperTorso", "LowerTorso"},
+    {"LowerTorso", "LeftUpperLeg"},
+    {"LowerTorso", "RightUpperLeg"},
+    {"UpperTorso", "LeftUpperArm"},
+    {"UpperTorso", "RightUpperArm"},
+    {"LeftUpperArm", "LeftLowerArm"},
+    {"RightUpperArm", "RightLowerArm"},
+    {"LeftLowerArm", "LeftHand"},
+    {"RightLowerArm", "RightHand"},
+    {"LeftUpperLeg", "LeftLowerLeg"},
+    {"RightUpperLeg", "RightLowerLeg"},
+    {"LeftLowerLeg", "LeftFoot"},
+    {"RightLowerLeg", "RightFoot"}
+}
+
+local function createPlayerUI(p)
+    if p == LP then return end
+
+    local healthBar = Drawing.new("Line")
+    healthBar.Thickness = 2
+    healthBar.Visible = false
+
+    local skeleton = {}
+    for _, boneNames in pairs(bones) do
+        local line = Drawing.new("Line")
+        line.Thickness = 1
+        line.Visible = false
+        skeleton[#skeleton + 1] = line
+    end
+
+    return {healthBar = healthBar, skeleton = skeleton}
+end
+
+local function updateSkeleton(ui, char, isAlly)
+    if not char then return 0 end
+
+    local skeletonColor = isAlly and Color3.new(1, 1, 1) or Color3.new(0, 0, 0)
+    local visibleCount = 0
+
+    for i, line in pairs(ui.skeleton) do
+        local part1 = char:FindFirstChild(bones[i][1])
+        local part2 = char:FindFirstChild(bones[i][2])
+
+        if part1 and part2 then
+            local pos1, onScreen1 = Camera:WorldToViewportPoint(part1.Position)
+            local pos2, onScreen2 = Camera:WorldToViewportPoint(part2.Position)
+
+            if onScreen1 and onScreen2 then
+                line.Visible = true
+                line.From = Vector2.new(pos1.X, pos1.Y)
+                line.To = Vector2.new(pos2.X, pos2.Y)
+                line.Color = skeletonColor
+                visibleCount = visibleCount + 1
+            else
+                line.Visible = false
+            end
+        else
+            line.Visible = false
+        end
+    end
+
+    return visibleCount
+end
+
+local function updatePlayer(p)
+    local ui = playerUI[p]
+    if not ui then return end
+
+    local char = p.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+
+    if char and hum and root and hum.Health > 0 then
+        local pos, onScreen = Camera:WorldToViewportPoint(root.Position)
+
+        if onScreen then
+            local isAlly = (p.Team == LP.Team)
+
+            local h = char:FindFirstChildOfClass("Highlight") or Instance.new("Highlight", char)
+            h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+            h.FillTransparency = 1
+            h.OutlineTransparency = 0
+            h.OutlineColor = isAlly and Color3.new(1, 1, 1) or Color3.new(0, 0, 0)
+
+            ui.healthBar.Color = isAlly and Color3.new(1, 1, 1) or Color3.new(0, 0, 0)
+            local size = 2000 / pos.Z
+            local barX = pos.X + size * 0.8
+            local barYTop = pos.Y + size/2
+
+            ui.healthBar.From = Vector2.new(barX, barYTop)
+            ui.healthBar.To = Vector2.new(barX, barYTop - (size * (hum.Health / hum.MaxHealth)))
+
+
+            local visibleBones = updateSkeleton(ui, char, isAlly)
+            ui.healthBar.Visible = (visibleBones > 0)
+        else
+            ui.healthBar.Visible = false
+            for _, line in pairs(ui.skeleton) do
+                line.Visible = false
+            end
+        end
+    else
+        ui.healthBar.Visible = false
+        for _, line in pairs(ui.skeleton) do
+            line.Visible = false
+        end
+    end
+end
+
+local function setupPlayer(p)
+    playerUI[p] = createPlayerUI(p)
+
+    RunService.RenderStepped:Connect(function()
+        updatePlayer(p)
+    end)
+
+    p.CharacterAdded:Connect(function()
+        updatePlayer(p)
+    end)
+end
+
+for _, p in pairs(game.Players:GetPlayers()) do
+    setupPlayer(p)
+end
+
+game.Players.PlayerAdded:Connect(setupPlayer)
+
+game.Players.PlayerRemoving:Connect(function(p)
+    if playerUI[p] then
+        playerUI[p].healthBar:Remove()
+        for _, line in pairs(playerUI[p].skeleton) do
+            line:Remove()
+        end
+        playerUI[p] = nil
+    end
+end)
+
